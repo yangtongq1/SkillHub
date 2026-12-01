@@ -1,0 +1,73 @@
+# ==== SkillHub .gitignore ====
+
+# ---- 构建产物 ----
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Bb]uild/
+bld/
+
+# ---- Visual Studio ----
+.vs/
+*.user
+*.suo
+*.userprefs
+*.cache
+*.pidb
+ipch/
+*.aps
+*.ncb
+*.opendb
+*.opensdf
+*.sdf
+*.cachefile
+*.VC.db
+*.VC.opendb
+
+# ---- NuGet ----
+packages/
+*.nupkg
+**/packages/repositories.config
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# ---- Node / 前端 ----
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm/
+dist/
+.vite/
+
+# ---- 运行时产物 ----
+skillhub*.log
+*.log
+[Ll]ogs/
+storage/
+*.mdf
+*.ldf
+*.bak
+*.db
+
+# ---- 敏感配置（本地覆盖用；DPAPI 加密部署）----
+Web.*.config
+appsettings.Local.json
+appsettings.local.json
+*.local.config
+
+# ---- IDE / 编辑器 ----
+.idea/
+*.swp
+*.swo
+*~
+Thumbs.db
+.DS_Store
+
+# ---- 临时验证目录 ----
+run-new/
