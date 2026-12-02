@@ -61,5 +61,15 @@ namespace SkillHub.Api.Infrastructure
             // 打印一次性密码（生产改走安全渠道下发）
             System.Diagnostics.Trace.WriteLine("=== SkillHub 初始 admin 密码（仅显示一次）: " + password);
         }
+
+        /// <summary>离线重置 admin 密码（--reset-admin 参数触发，运维恢复用）。</summary>
+        public static void ResetAdminPassword(string newPassword)
+        {
+            var userRepo = new UserRepository(Conn);
+            var admin = userRepo.GetByUsername("admin");
+            if (admin == null)
+                throw new InvalidOperationException("admin 账号不存在，请先正常启动一次应用让其自动创建");
+            userRepo.UpdatePassword(admin.Id, PasswordHasher.Hash(newPassword), true);
+        }
     }
 }

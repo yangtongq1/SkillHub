@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -156,6 +157,82 @@ namespace SkillHub.Api.Controllers
             return Json(200, new SkillRepository(Conn).GetCategories());
         }
 
+        // ===== v1.2：收藏 / 标签 / 相关推荐 =====
+
+        // ---------- 收藏 / 取消收藏（切换）----------
+        [HttpPost]
+        public HttpResponseMessage Favorite(int skillId)
+        {
+            var user = CurrentUser();
+            if (user == null) return Json(401, "未登录");
+            var repo = new SkillRepository(Conn);
+            var skill = repo.GetForView(skillId, user.Id, user.DepartmentId);
+            if (skill == null) return Json(404, "Skill 不存在或无权访问");
+            try
+            {
+                var favorited = repo.ToggleFavorite(skillId, user.Id);
+                DependencyConfig.Audit.Write(user.Id, favorited ? "favorite" : "unfavorite",
+                    "skill", skillId.ToString(), skill.Name,
+                    RequestHelper.GetClientIp(Request));
+                return Json(200, new { skillId, favorited });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.WriteLine("[Favorite] " + ex);
+                return Json(500, "操作失败，请稍后重试");
+            }
+        }
+
+        // ---------- 标签云（全站热门标签）----------
+        [HttpGet]
+        public HttpResponseMessage TagCloud(int top = 30)
+        {
+            var user = CurrentUser();
+            if (user == null) return Json(401, "未登录");
+            if (top > 100) top = 100;
+            return Json(200, new SkillRepository(Conn).GetTagCloud(top));
+        }
+
+        // ---------- 相关推荐（同分类热门，详情页侧栏）----------
+        [HttpGet]
+        public HttpResponseMessage Related(int skillId, int top = 5)
+        {
+            var user = CurrentUser();
+            if (user == null) return Json(401, "未登录");
+            var repo = new SkillRepository(Conn);
+            var skill = repo.GetForView(skillId, user.Id, user.DepartmentId);
+            if (skill == null) return Json(404, "Skill 不存在或无权访问");
+            if (top > 10) top = 10;
+            return Json(200, repo.GetRelated(skillId, top));
+        }
+
+        // ---------- 设置技能标签（仅 owner）----------
+        [HttpPost]
+        public HttpResponseMessage SetTags(int skillId, [FromBody] List<string> tags)
+        {
+            var user = CurrentUser();
+            if (user == null) return Json(401, "未登录");
+            var repo = new SkillRepository(Conn);
+            var skill = repo.GetForView(skillId, user.Id, user.DepartmentId);
+            if (skill == null) return Json(404, "Skill 不存在或无权访问");
+            if (skill.OwnerId != user.Id && user.Role != "admin")
+                return Json(403, "只有 owner 可设置标签");
+
+            try
+            {
+                repo.SetSkillTags(skillId, tags);
+                DependencyConfig.Audit.Write(user.Id, "set_tags", "skill", skillId.ToString(),
+                    (tags == null ? 0 : tags.Count) + " 个标签",
+                    RequestHelper.GetClientIp(Request));
+                return Json(200, new { skillId, tags = repo.GetSkillTags(skillId) });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.WriteLine("[SetTags] " + ex);
+                return Json(500, "保存失败，请稍后重试");
+            }
+        }
+
         // ---------- 仪表盘统计 / 热门（登录即可看）----------
         [HttpGet]
         public HttpResponseMessage Stats()
@@ -204,6 +281,12 @@ namespace SkillHub.Api.Controllers
                 DependencyConfig.Audit.Write(user.Id, "rate", "skill", skillId.ToString(),
                     rating + "星" + (string.IsNullOrEmpty(comment) ? "" : "：" + comment),
                     RequestHelper.GetClientIp(Request));
+                // v1.2：给 owner 推送被评价通知（自评不打扰）
+                if (skill.OwnerId != user.Id)
+                    new NotificationRepository(Conn).Push(skill.OwnerId, "rated",
+                        "你的技能收到了新评价",
+                        "「" + skill.Name + "」收到 " + rating + " 星评价" +
+                        (string.IsNullOrEmpty(comment) ? "" : "：" + comment), skillId);
                 return Json(200, new { ok = true });
             }
             catch (Exception ex)
@@ -226,7 +309,10 @@ namespace SkillHub.Api.Controllers
             // owner_name：前端展示需要（GetForView 只返回 skills 表列）
             var owner = new UserRepository(Conn).GetById(skill.OwnerId);
             var versions = repo.GetVersions(id);
-            return Json(200, new { skill, owner_name = owner?.DisplayName, versions });
+            // v1.2：标签 + 收藏状态
+            var tags = repo.GetSkillTags(id);
+            var favorited = repo.IsFavorited(id, user.Id);
+            return Json(200, new { skill, owner_name = owner?.DisplayName, versions, tags, favorited });
         }
 
         // ---------- 下载（审计留痕）----------

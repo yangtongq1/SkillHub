@@ -36,6 +36,23 @@ namespace SkillHub.Core.Repositories
         StatsDto GetStats();
         List<TrendItem> GetTrending(string kind, int top);
         List<CategoryDto> GetCategories();
+        // ===== v1.2 增补：收藏 / 标签 / 相关推荐 =====
+        bool IsFavorited(int skillId, int userId);
+        bool ToggleFavorite(int skillId, int userId);   // 返回切换后的状态
+        List<int> GetFavoriteIds(int userId);            // 用户收藏的 skillId 集合
+        void SetSkillTags(int skillId, List<string> tags);
+        List<string> GetSkillTags(int skillId);
+        List<TagCloudItem> GetTagCloud(int top);
+        List<SkillListItem> GetRelated(int skillId, int top);
+    }
+
+    /// <summary>站内通知仓储契约（v1.2）。</summary>
+    public interface INotificationRepository
+    {
+        void Push(int userId, string type, string title, string content, int? skillId);
+        List<NotificationDto> GetLatest(int userId, int limit);
+        int GetUnreadCount(int userId);
+        void MarkRead(int userId, long? notificationId);   // null = 全部已读
     }
 
     /// <summary>审计 / 白名单 / refresh token 仓储契约。</summary>

@@ -1,11 +1,13 @@
 @echo off
 title SkillHub Release Build
 rem ============================================================
-rem  Release 构建脚本：
+rem  Release build script:
 rem    1) NuGet restore
-rem    2) 后端 Release 全量重编（输出 bin\Release）
-rem    3) 前端 npm install（如缺）+ vite build（输出 dist）
-rem  产物：SkillHub.Api\bin\Release\*.exe/.dll + SkillHub.Web\dist
+rem    2) Backend Release full rebuild (output bin\Release)
+rem    3) Frontend npm install (if missing) + vite build (output dist)
+rem  NOTE: keep this file ASCII-only. cmd.exe parses it with the
+rem        ANSI codepage; non-ASCII comments break line parsing.
+rem  Artifacts: SkillHub.Api\bin\Release\*.exe/.dll + SkillHub.Web\dist
 rem ============================================================
 setlocal
 cd /d "%~dp0"
@@ -20,11 +22,13 @@ echo [1/3] NuGet restore...
 if errorlevel 1 goto :fail
 
 echo [2/3] Backend Release build...
-"%MSBUILD%" "%~dp0SkillHub.sln" -t:Rebuild -p:Configuration=Release -v:m -nologo
+rem OutDir redirect: bin\ may be locked by a running instance; always emit to a clean dir
+set "OUTDIR=%~dp0build\release\"
+"%MSBUILD%" "%~dp0SkillHub.sln" -t:Rebuild -p:Configuration=Release -p:OutputPath="%OUTDIR%" -v:m -nologo
 if errorlevel 1 goto :fail
 
 echo [3/3] Frontend build...
-rem ---- node/npm 探测：系统 PATH 优先，回退 WorkBuddy 内置 node ----
+rem ---- node/npm probe: system PATH first, fallback to bundled node ----
 set "NODE_DIR="
 where npm >nul 2>nul
 if %errorlevel%==0 goto :npm_ok

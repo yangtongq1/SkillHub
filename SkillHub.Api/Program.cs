@@ -33,6 +33,14 @@ namespace SkillHub.Api
         {
             _logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "skillhub.log");
 
+            // --reset-admin <pwd>：离线重置 admin 密码（运维恢复用，不启动服务）
+            if (args.Length >= 2 && args[0] == "--reset-admin")
+            {
+                Infrastructure.DependencyConfig.ResetAdminPassword(args[1]);
+                Console.WriteLine("admin password has been reset (must_change_password=1).");
+                return;
+            }
+
             var serviceMode = false;
             var port = "8090";
             foreach (var a in args)

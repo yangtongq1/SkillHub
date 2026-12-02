@@ -15,7 +15,7 @@
     </div>
 
     <div class="explore-layout">
-      <!-- 左侧：分类过滤栏 -->
+      <!-- 左侧：分类 + 标签云 -->
       <aside class="filter-panel card">
         <div class="filter-head">分类</div>
         <ul class="filter-list">
@@ -32,6 +32,15 @@
             </button>
           </li>
         </ul>
+        <div class="filter-head" style="margin-top: 12px; border-top: 1px solid var(--border-muted); padding-top: 10px;">热门标签</div>
+        <div class="tag-cloud">
+          <button v-for="t in tagCloud" :key="t.tag"
+                  :class="['tag-chip', { active: q.tag === t.tag }]"
+                  @click="toggleTag(t.tag)">
+            {{ t.tag }} <span class="tag-n">{{ t.count }}</span>
+          </button>
+          <div v-if="tagCloud.length === 0" class="muted" style="padding: 4px 10px;">暂无标签</div>
+        </div>
       </aside>
 
       <!-- 右侧：工具栏 + 列表 -->
@@ -69,6 +78,7 @@
                 <span v-if="s.status === 'pending'" class="label pending">待审核</span>
                 <span v-else-if="s.status === 'rejected'" class="label closed">已驳回</span>
                 <span v-else-if="s.status === 'offline'" class="label closed">已下架</span>
+                <span v-for="t in tagList(s).slice(0, 3)" :key="t" class="tag-chip sm" @click.stop="filterTag(t)">{{ t }}</span>
               </div>
               <p class="s-desc">{{ s.description || '暂无描述' }}</p>
               <div class="row-meta">
@@ -84,6 +94,11 @@
                 <span class="meta-item" v-if="s.updated_at">更新于 {{ fmtTime(s.updated_at) }}</span>
               </div>
             </div>
+            <button class="star-btn" :class="{ active: s.is_favorited }" @click.stop="toggleFav(s)" :title="s.is_favorited ? '取消收藏' : '收藏'">
+              <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+                <path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/>
+              </svg>
+            </button>
           </div>
         </div>
 
@@ -103,8 +118,8 @@ import api from '../api'
 export default {
   data() {
     return {
-      q: { keyword: '', categoryId: null, sortBy: 'updated', page: 1, pageSize: 20 },
-      items: [], total: 0, totalCount: 0, categories: [], loading: false
+      q: { keyword: '', categoryId: null, tag: null, sortBy: 'updated', page: 1, pageSize: 20 },
+      items: [], total: 0, totalCount: 0, categories: [], tagCloud: [], loading: false
     }
   },
   computed: {
@@ -113,8 +128,10 @@ export default {
   mounted() {
     // 从全局搜索框带过来的关键词
     if (this.$route.query.kw) this.q.keyword = this.$route.query.kw
+    if (this.$route.query.tag) this.q.tag = this.$route.query.tag
     this.load()
     this.loadCategories()
+    this.loadTagCloud()
   },
   methods: {
     async load() {
@@ -133,12 +150,35 @@ export default {
         this.totalCount = data.reduce((s, c) => s + c.skill_count, 0)
       } catch { }
     },
+    async loadTagCloud() {
+      try {
+        const { data } = await api.tagCloud(15)
+        this.tagCloud = data || []
+      } catch { }
+    },
     setCategory(id) {
       this.q.categoryId = id
       this.q.page = 1
       this.load()
     },
+    toggleTag(tag) {
+      this.q.tag = this.q.tag === tag ? null : tag
+      this.q.page = 1
+      this.load()
+    },
+    filterTag(tag) {
+      this.q.tag = tag
+      this.q.page = 1
+      this.load()
+    },
+    async toggleFav(s) {
+      try {
+        const { data } = await api.favorite(s.id)
+        s.is_favorited = data.favorited
+      } catch { }
+    },
     search() { this.q.page = 1; this.load() },
+    tagList(s) { return (s.tags || '').split(',').filter(Boolean) },
     go(id) { this.$router.push('/skill/' + id) },
     ownerName(s) { return s.owner_name || '' },
     fmtTime(t) {
@@ -207,6 +247,27 @@ export default {
   display: flex; gap: 14px; color: var(--fg-muted); font-size: 12px; align-items: center;
 }
 .meta-item { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 标签 chip + 星标（v1.2） */
+.tag-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 12px; padding: 0 8px; line-height: 20px;
+  border-radius: 2em; cursor: pointer; border: 1px solid transparent;
+  background: var(--neutral-subtle); color: var(--accent-emphasis);
+}
+.tag-chip:hover { border-color: var(--accent-emphasis); }
+.tag-chip.active { background: var(--accent-emphasis); color: #fff; }
+.tag-chip.sm { font-size: 11px; padding: 0 7px; line-height: 18px; }
+.tag-n { font-size: 10px; opacity: .75; }
+.tag-cloud { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 10px 10px; }
+.star-btn {
+  flex-shrink: 0; align-self: center; background: none; border: none; cursor: pointer;
+  padding: 6px; border-radius: var(--radius); color: var(--border-default);
+  transition: color .12s, background .12s;
+}
+.star-btn:hover { color: #eac54f; background: var(--canvas-subtle); }
+.star-btn.active { color: #eac54f; }
+.star-btn.active:hover { color: var(--danger-emphasis); background: var(--danger-subtle); }
 .pager {
   display: flex; gap: 12px; justify-content: center; align-items: center; margin: 18px 0;
 }

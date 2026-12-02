@@ -97,18 +97,28 @@ namespace SkillHub.Api.Controllers
         [HttpPost]
         public HttpResponseMessage OfflineSkill(int id)
         {
+            var skill = new SkillRepository(Conn).GetById(id);
             new SkillRepository(Conn).SetStatus(id, "offline");
-            DependencyConfig.Audit.Write(CurrentUserId(), "skill_offline", "skill", id.ToString(), null,
+            DependencyConfig.Audit.Write(CurrentUserId(), "skill_offline", "skill", id.ToString(), skill?.Name,
                 RequestHelper.GetClientIp(Request));
+            // v1.2：下架通知 owner
+            if (skill != null)
+                new NotificationRepository(Conn).Push(skill.OwnerId, "offline",
+                    "技能已被管理员下架", "「" + skill.Name + "」已被下架，如有疑问请联系管理员", id);
             return Json(200, new { ok = true });
         }
 
         [HttpPost]
         public HttpResponseMessage RestoreSkill(int id)
         {
+            var skill = new SkillRepository(Conn).GetById(id);
             new SkillRepository(Conn).SetStatus(id, "approved");
-            DependencyConfig.Audit.Write(CurrentUserId(), "skill_restore", "skill", id.ToString(), null,
+            DependencyConfig.Audit.Write(CurrentUserId(), "skill_restore", "skill", id.ToString(), skill?.Name,
                 RequestHelper.GetClientIp(Request));
+            // v1.2：恢复通知 owner
+            if (skill != null)
+                new NotificationRepository(Conn).Push(skill.OwnerId, "restore",
+                    "技能已恢复上架", "「" + skill.Name + "」已恢复为已上架状态", id);
             return Json(200, new { ok = true });
         }
 

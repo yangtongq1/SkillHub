@@ -10,6 +10,8 @@ const routes = [
   { path: '/upload', component: () => import('./views/Upload.vue') },
   { path: '/review', component: () => import('./views/ReviewTasks.vue') },
   { path: '/mine', component: () => import('./views/MySkills.vue') },
+  { path: '/favorites', component: () => import('./views/Favorites.vue') },
+  { path: '/notifications', component: () => import('./views/Notifications.vue') },
   { path: '/dashboard', component: () => import('./views/Dashboard.vue') },
   { path: '/admin', component: () => import('./views/Admin.vue') }
 ]

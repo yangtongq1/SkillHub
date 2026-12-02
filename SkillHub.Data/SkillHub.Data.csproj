@@ -40,6 +40,7 @@
     <Compile Include="Repositories\UserRepository.cs" />
     <Compile Include="Repositories\SkillRepository.cs" />
     <Compile Include="Repositories\AuditRepository.cs" />
+    <Compile Include="Repositories\NotificationRepository.cs" />
     <Compile Include="Migrations.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
@@ -56,6 +57,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Scripts\0001_init.sql" />
     <EmbeddedResource Include="Scripts\0002_users_login_lock.sql" />
+    <EmbeddedResource Include="Scripts\0003_favorites_notifications.sql" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

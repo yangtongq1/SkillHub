@@ -48,6 +48,14 @@ export default {
       headers: { 'Content-Type': 'multipart/form-data' }
     }),
   downloadUrl: (id, versionId) => `/api/skills/download?id=${id}&versionId=${versionId}`,
+  // ===== v1.2：收藏 / 标签 / 相关推荐 / 通知 =====
+  favorite: (skillId) => api.post(`/skills/favorite?skillId=${skillId}`),
+  tagCloud: (top) => api.get('/skills/tagcloud', { params: { top } }),
+  related: (skillId, top) => api.get(`/skills/related?skillId=${skillId}&top=${top || 5}`),
+  setTags: (skillId, tags) => api.post(`/skills/settags?skillId=${skillId}`, tags),
+  notifications: (limit) => api.get('/notifications/list', { params: { limit } }),
+  unread: () => api.get('/notifications/unread'),
+  readNotifications: (id) => api.post(`/notifications/read${id ? `?id=${id}` : ''}`),
   reviewTasks: () => api.get('/review/tasks'),
   approve: (id, reason) => api.post(`/review/approve?id=${id}&reason=${encodeURIComponent(reason || '')}`),
   reject: (id, reason) => api.post(`/review/reject?id=${id}&reason=${encodeURIComponent(reason)}`),

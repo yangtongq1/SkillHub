@@ -13,6 +13,7 @@
           <router-link to="/">探索</router-link>
           <router-link to="/dashboard">仪表盘</router-link>
           <router-link to="/mine">我的技能</router-link>
+          <router-link to="/favorites">收藏</router-link>
           <router-link v-if="role === 'reviewer' || role === 'admin'" to="/review">
             审核台
             <span v-if="pendingCount > 0" class="counter">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
@@ -21,6 +22,36 @@
         </nav>
 
         <div class="header-right">
+          <!-- v1.2：通知铃铛 -->
+          <div class="bell-wrap" @click.stop>
+            <button class="bell-btn" @click="toggleBell" title="通知">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path fill="currentColor" d="M8 1.5c-2.36 0-4 1.73-4 3.82v1.3c0 .81-.34 1.68-.83 2.51-.22.37-.46.73-.7 1.07-.11.16-.21.3-.29.44-.08.13-.14.25-.14.36 0 .11.06.17.13.19.09.03.22.03.35.03h11.03c.13 0 .26 0 .35-.03.07-.02.13-.08.13-.19 0-.11-.06-.23-.14-.36-.08-.14-.18-.28-.29-.44-.24-.34-.48-.7-.7-1.07-.49-.83-.83-1.7-.83-2.51v-1.3c0-2.09-1.64-3.82-4-3.82ZM8 0a.75.75 0 0 1 .75.75v.76c.34.06.66.16.97.32.8.4 1.32 1.16 1.32 2.19v1.3c0 .54.24 1.18.66 1.9.13.22.28.44.43.66.1.15.2.29.29.44.09.15.17.3.17.47 0 .62-.5.93-1.13 1.06-.55.12-1.26.12-1.93.12H6.47c-.67 0-1.38 0-1.93-.12-.63-.13-1.13-.44-1.13-1.06 0-.17.08-.32.17-.47.09-.15.19-.29.29-.44.15-.22.3-.44.43-.66.42-.72.66-1.36.66-1.9v-1.3c0-1.03.52-1.79 1.32-2.19.31-.16.63-.26.97-.32V.75A.75.75 0 0 1 8 0Zm-.75 13.5c0 .41.34.75.75.75s.75-.34.75-.75Z"/>
+              </svg>
+              <span v-if="unread > 0" class="bell-badge">{{ unread > 99 ? '99+' : unread }}</span>
+            </button>
+            <transition name="dropdown">
+              <div v-if="bellOpen" class="bell-panel">
+                <div class="bell-head">
+                  <b>通知</b>
+                  <a href="javascript:void(0)" class="bell-mark-all" v-if="unread > 0" @click="markAllRead">全部已读</a>
+                </div>
+                <div class="bell-body">
+                  <div v-if="notifItems.length === 0" class="bell-empty">暂无通知</div>
+                  <div v-for="n in notifItems" :key="n.id" class="bell-item" :class="{ unread: !n.is_read }" @click="openNotif(n)">
+                    <span class="bell-dot" v-if="!n.is_read"></span>
+                    <div class="bell-txt">
+                      <div class="bell-title">{{ n.title }}</div>
+                      <div class="bell-content" v-if="n.content">{{ n.content }}</div>
+                      <div class="bell-time">{{ fmtTime(n.created_at) }}</div>
+                    </div>
+                  </div>
+                </div>
+                <router-link to="/notifications" class="bell-foot" @click="bellOpen = false">查看全部</router-link>
+              </div>
+            </transition>
+          </div>
+
           <div class="search-box" v-if="authed">
             <svg viewBox="0 0 16 16" width="14" height="14" class="search-icon" aria-hidden="true">
               <path fill="currentColor" d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.75.75 0 0 1-1.06 1.06ZM11.5 7a4.5 4.5 0 1 0-9 0 4.5 4.5 0 0 0 9 0Z"/>
@@ -48,6 +79,8 @@
                 </div>
                 <div class="dropdown-divider"></div>
                 <router-link to="/mine" @click="menuOpen = false" class="dd-item">我的技能</router-link>
+                <router-link to="/favorites" @click="menuOpen = false" class="dd-item">我的收藏</router-link>
+                <router-link to="/notifications" @click="menuOpen = false" class="dd-item">通知中心</router-link>
                 <router-link to="/dashboard" @click="menuOpen = false" class="dd-item">仪表盘</router-link>
                 <div class="dropdown-divider"></div>
                 <a href="#" class="dd-item" @click.prevent="logout">退出登录</a>
@@ -77,7 +110,9 @@ export default {
   data() {
     return {
       authed: false, role: '', displayName: '', userId: 0,
-      menuOpen: false, globalKeyword: '', pendingCount: 0
+      menuOpen: false, globalKeyword: '', pendingCount: 0,
+      // v1.2：通知
+      bellOpen: false, unread: 0, notifItems: [], notifTimer: null
     }
   },
   computed: {
@@ -90,11 +125,15 @@ export default {
   async created() {
     this.onClickOutside = (e) => {
       if (!this.$el.contains(e.target.closest('.user-menu'))) this.menuOpen = false
+      if (!this.$el.contains(e.target.closest('.bell-wrap'))) this.bellOpen = false
     }
     document.addEventListener('click', this.onClickOutside)
   },
   mounted() { this.checkAuth() },
-  beforeUnmount() { document.removeEventListener('click', this.onClickOutside) },
+  beforeUnmount() {
+    document.removeEventListener('click', this.onClickOutside)
+    if (this.notifTimer) clearInterval(this.notifTimer)
+  },
   methods: {
     async checkAuth() {
       if (!sessionStorage.getItem('authed')) {
@@ -110,10 +149,58 @@ export default {
           this.$router.push('/change-password')
         // 审核待办角标（仅审核员/管理员）
         if (this.role === 'reviewer' || this.role === 'admin') this.loadPending()
+        // v1.2：通知轮询（30 秒一次，所有角色）
+        this.loadUnread()
+        this.notifTimer = setInterval(() => this.loadUnread(), 30000)
       } catch {
         this.authed = false
         sessionStorage.removeItem('authed')
       }
+    },
+    // ===== v1.2：通知铃铛 =====
+    async loadUnread() {
+      try {
+        const { data } = await api.unread()
+        this.unread = data.count || 0
+      } catch { this.unread = 0 }
+    },
+    async toggleBell() {
+      this.bellOpen = !this.bellOpen
+      if (this.bellOpen) {
+        try {
+          const { data } = await api.notifications(10)
+          this.notifItems = data.items || []
+        } catch { this.notifItems = [] }
+      }
+    },
+    async markAllRead() {
+      try {
+        await api.readNotifications()
+        this.notifItems = this.notifItems.map(n => ({ ...n, is_read: true }))
+        this.unread = 0
+      } catch {}
+    },
+    async openNotif(n) {
+      if (!n.is_read) {
+        try {
+          await api.readNotifications(n.id)
+          n.is_read = true
+          this.loadUnread()
+        } catch {}
+      }
+      if (n.skill_id) {
+        this.bellOpen = false
+        this.$router.push('/skill/' + n.skill_id)
+      }
+    },
+    fmtTime(t) {
+      if (!t) return ''
+      const d = new Date(t), now = new Date(), diff = (now - d) / 1000
+      if (diff < 60) return '刚刚'
+      if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前'
+      if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前'
+      if (diff < 86400 * 30) return Math.floor(diff / 86400) + ' 天前'
+      return d.toLocaleDateString()
     },
     async loadPending() {
       try {
@@ -218,6 +305,53 @@ a:hover { text-decoration: underline; }
 
 /* 用户菜单 */
 .user-menu { position: relative; }
+
+/* ============ 通知铃铛（v1.2）============ */
+.bell-wrap { position: relative; }
+.bell-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: var(--radius);
+  background: none; border: none; cursor: pointer; color: #e6edf3;
+}
+.bell-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+.bell-badge {
+  position: absolute; top: -2px; right: -4px;
+  background: var(--danger-emphasis); color: #fff;
+  font-size: 10px; font-weight: 700; line-height: 1;
+  padding: 2px 5px; border-radius: 2em; border: 2px solid #24292f;
+}
+.bell-panel {
+  position: absolute; right: 0; top: calc(100% + 8px);
+  width: 360px; background: var(--canvas); color: var(--fg-default);
+  border: 1px solid var(--border-default); border-radius: var(--radius);
+  box-shadow: var(--shadow-menu); z-index: 200; overflow: hidden;
+}
+.bell-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 14px; border-bottom: 1px solid var(--border-muted); font-size: 14px;
+}
+.bell-mark-all { font-size: 12px; }
+.bell-body { max-height: 380px; overflow-y: auto; }
+.bell-empty { padding: 32px 0; text-align: center; color: var(--fg-muted); font-size: 13px; }
+.bell-item {
+  display: flex; gap: 8px; padding: 10px 14px;
+  border-bottom: 1px solid var(--border-muted); cursor: pointer;
+}
+.bell-item:hover { background: var(--canvas-subtle); }
+.bell-item.unread { background: var(--neutral-subtle); }
+.bell-item:last-child { border-bottom: none; }
+.bell-dot {
+  flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent-emphasis); margin-top: 6px;
+}
+.bell-title { font-size: 13px; font-weight: 600; }
+.bell-content { font-size: 12px; color: var(--fg-muted); margin-top: 2px; word-break: break-all; }
+.bell-time { font-size: 11px; color: var(--fg-subtle); margin-top: 4px; }
+.bell-foot {
+  display: block; text-align: center; padding: 10px;
+  font-size: 13px; border-top: 1px solid var(--border-muted);
+}
+.bell-foot:hover { background: var(--canvas-subtle); text-decoration: none; }
 .avatar-btn {
   display: flex; align-items: center; gap: 6px;
   background: none; border: none; cursor: pointer; padding: 4px 6px;

@@ -33,12 +33,19 @@ namespace SkillHub.Data.Repositories
                     SELECT id FROM users WHERE department_id = @DepartmentId)))))" };
                 // 我的技能页：只看自己上传的（含各状态）
                 if (q.Mine) where.Add("s.owner_id = @UserId");
+                // v1.2：只看收藏的
+                if (q.Favorite) where.Add(@"EXISTS (SELECT 1 FROM favorites f
+     WHERE f.skill_id = s.id AND f.user_id = @UserId)");
                 if (!string.IsNullOrWhiteSpace(q.Keyword))
                     where.Add(@"(s.name LIKE '%' + @kw + '%'
     OR s.description LIKE '%' + @kw + '%'
     OR EXISTS (SELECT 1 FROM skill_tags t WHERE t.skill_id = s.id AND t.tag LIKE '%' + @kw + '%'))");
                 if (q.CategoryId.HasValue) where.Add("s.category_id = @CategoryId");
                 if (!string.IsNullOrEmpty(q.SourceType)) where.Add("s.source_type = @SourceType");
+                // v1.2：按标签精确过滤
+                if (!string.IsNullOrWhiteSpace(q.Tag))
+                    where.Add(@"EXISTS (SELECT 1 FROM skill_tags t
+     WHERE t.skill_id = s.id AND t.tag = @Tag)");
 
                 var whereSql = string.Join(" AND ", where);
                 var orderBy = q.SortBy == "downloads" ? "download_count" 
@@ -52,14 +59,19 @@ namespace SkillHub.Data.Repositories
                 p.Add("kw", q.Keyword);
                 p.Add("CategoryId", q.CategoryId);
                 p.Add("SourceType", q.SourceType);
+                p.Add("Tag", string.IsNullOrWhiteSpace(q.Tag) ? null : q.Tag.Trim());
                 p.Add("offset", (q.Page - 1) * q.PageSize);
                 p.Add("size", q.PageSize);
 
                 var sql = $@"
 SELECT s.*, u.display_name AS owner_name,
        (SELECT COUNT(*) FROM download_logs d WHERE d.skill_id = s.id) AS download_count,
-       (SELECT AVG(CAST(r.rating AS FLOAT)) FROM reviews r WHERE r.skill_id = s.id) AS avg_rating
+       (SELECT AVG(CAST(r.rating AS FLOAT)) FROM reviews r WHERE r.skill_id = s.id) AS avg_rating,
+       (SELECT COUNT(*) FROM favorites f WHERE f.skill_id = s.id AND f.user_id = @UserId) AS is_favorited,
+       tags.tags AS tags
   FROM skills s JOIN users u ON u.id = s.owner_id
+  OUTER APPLY (SELECT STUFF((SELECT ',' + t.tag FROM skill_tags t
+      WHERE t.skill_id = s.id FOR XML PATH('')), 1, 1, '') AS tags) tags
  WHERE {whereSql}
  ORDER BY {orderBy} {dir}
  OFFSET @offset ROWS FETCH NEXT @size ROWS ONLY;
@@ -112,6 +124,14 @@ SELECT * FROM skills
             using (IDbConnection db = new SqlConnection(_conn))
                 return db.QueryFirstOrDefault<Skill>(
                     "SELECT * FROM skills WHERE name = @name", new { name });
+        }
+
+        /// <summary>按 id 直取（不做可见性过滤，服务端内部使用）。</summary>
+        public Skill GetById(int id)
+        {
+            using (IDbConnection db = new SqlConnection(_conn))
+                return db.QueryFirstOrDefault<Skill>(
+                    "SELECT * FROM skills WHERE id = @id", new { id });
         }
 
         /// <summary>审核待办：platform 模式全部 + manager 模式本人下属。</summary>
@@ -244,6 +264,135 @@ SELECT c.id, c.name,
          WHERE s.category_id = c.id AND s.status = 'approved') AS skill_count
   FROM categories c
  ORDER BY c.sort_order, c.id").ToList();
+        }
+
+        // ---------- v1.2：收藏 / 标签 / 相关推荐 ----------
+
+        /// <summary>当前用户是否已收藏该技能。</summary>
+        public bool IsFavorited(int skillId, int userId)
+        {
+            using (IDbConnection db = new SqlConnection(_conn))
+                return db.ExecuteScalar<int>(
+                    "SELECT COUNT(*) FROM favorites WHERE skill_id = @skillId AND user_id = @userId",
+                    new { skillId, userId }) > 0;
+        }
+
+        /// <summary>收藏/取消收藏（切换），返回切换后的状态。</summary>
+        public bool ToggleFavorite(int skillId, int userId)
+        {
+            using (IDbConnection db = new SqlConnection(_conn))
+            {
+                db.Open();
+                using (var tx = db.BeginTransaction())
+                {
+                    var exists = db.ExecuteScalar<int>(
+                        "SELECT COUNT(*) FROM favorites WHERE skill_id = @skillId AND user_id = @userId",
+                        new { skillId, userId }, tx) > 0;
+                    if (exists)
+                    {
+                        db.Execute("DELETE FROM favorites WHERE skill_id = @skillId AND user_id = @userId",
+                            new { skillId, userId }, tx);
+                        tx.Commit();
+                        return false;
+                    }
+                    db.Execute("INSERT INTO favorites (user_id, skill_id) VALUES (@userId, @skillId)",
+                        new { skillId, userId }, tx);
+                    tx.Commit();
+                    return true;
+                }
+            }
+        }
+
+        /// <summary>用户收藏的 skillId 集合。</summary>
+        public List<int> GetFavoriteIds(int userId)
+        {
+            using (IDbConnection db = new SqlConnection(_conn))
+                return db.Query<int>(
+                    "SELECT skill_id FROM favorites WHERE user_id = @userId ORDER BY created_at DESC",
+                    new { userId }).ToList();
+        }
+
+        /// <summary>覆盖式设置技能标签（空列表 = 清空）。</summary>
+        public void SetSkillTags(int skillId, List<string> tags)
+        {
+            using (IDbConnection db = new SqlConnection(_conn))
+            {
+                db.Open();
+                using (var tx = db.BeginTransaction())
+                {
+                    db.Execute("DELETE FROM skill_tags WHERE skill_id = @skillId",
+                        new { skillId }, tx);
+                    if (tags != null)
+                        foreach (var raw in tags)
+                        {
+                            var tag = (raw ?? "").Trim();
+                            if (tag.Length == 0 || tag.Length > 64) continue;
+                            db.Execute(
+                                "INSERT INTO skill_tags (skill_id, tag) VALUES (@skillId, @tag)",
+                                new { skillId, tag }, tx);
+                        }
+                    tx.Commit();
+                }
+            }
+        }
+
+        /// <summary>某技能的标签列表。</summary>
+        public List<string> GetSkillTags(int skillId)
+        {
+            using (IDbConnection db = new SqlConnection(_conn))
+                return db.Query<string>(
+                    "SELECT tag FROM skill_tags WHERE skill_id = @skillId ORDER BY tag",
+                    new { skillId }).ToList();
+        }
+
+        /// <summary>标签云（全站标签按引用数倒序，仅统计已过审技能）。</summary>
+        public List<TagCloudItem> GetTagCloud(int top)
+        {
+            using (IDbConnection db = new SqlConnection(_conn))
+                return db.Query<TagCloudItem>(@"
+SELECT t.tag, COUNT(*) AS count
+  FROM skill_tags t JOIN skills s ON s.id = t.skill_id
+ WHERE s.status = 'approved'
+ GROUP BY t.tag
+ ORDER BY count DESC, t.tag
+ OFFSET 0 ROWS FETCH NEXT @top ROWS ONLY",
+                    new { top }).ToList();
+        }
+
+        /// <summary>相关推荐：同分类（不足时补全站热门），按下载量排 top 条。</summary>
+        public List<SkillListItem> GetRelated(int skillId, int top)
+        {
+            using (IDbConnection db = new SqlConnection(_conn))
+                return db.Query<SkillListItem>(@"
+;WITH base AS (
+    SELECT s.*, u.display_name AS owner_name,
+           (SELECT COUNT(*) FROM download_logs d WHERE d.skill_id = s.id) AS download_count,
+           (SELECT AVG(CAST(r.rating AS FLOAT)) FROM reviews r WHERE r.skill_id = s.id) AS avg_rating,
+           tags.tags AS tags
+      FROM skills s JOIN users u ON u.id = s.owner_id
+      OUTER APPLY (SELECT STUFF((SELECT ',' + t.tag FROM skill_tags t
+          WHERE t.skill_id = s.id FOR XML PATH('')), 1, 1, '') AS tags) tags
+     WHERE s.status = 'approved' AND s.id <> @skillId
+       AND s.category_id = (SELECT category_id FROM skills WHERE id = @skillId)
+),
+filler AS (
+    SELECT s.*, u.display_name AS owner_name,
+           (SELECT COUNT(*) FROM download_logs d WHERE d.skill_id = s.id) AS download_count,
+           (SELECT AVG(CAST(r.rating AS FLOAT)) FROM reviews r WHERE r.skill_id = s.id) AS avg_rating,
+           tags.tags AS tags
+      FROM skills s JOIN users u ON u.id = s.owner_id
+      OUTER APPLY (SELECT STUFF((SELECT ',' + t.tag FROM skill_tags t
+          WHERE t.skill_id = s.id FOR XML PATH('')), 1, 1, '') AS tags) tags
+     WHERE s.status = 'approved' AND s.id <> @skillId
+       AND s.id NOT IN (SELECT id FROM base)
+)
+SELECT TOP (@top) * FROM (
+    SELECT *, 0 AS prio FROM base
+    UNION ALL
+    SELECT *, 1 AS prio FROM filler
+) merged
+ORDER BY prio, download_count DESC, updated_at DESC;",
+                    new { skillId, top }).ToList();
         }
     }
 }

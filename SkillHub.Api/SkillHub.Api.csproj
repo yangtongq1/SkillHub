@@ -54,6 +54,7 @@
     <Compile Include="Controllers\SkillsController.cs" />
     <Compile Include="Controllers\ReviewController.cs" />
     <Compile Include="Controllers\AdminController.cs" />
+    <Compile Include="Controllers\NotificationsController.cs" />
     <Compile Include="Controllers\JsonHelper.cs" />
     <Compile Include="Filters\AuthFilter.cs" />
     <Compile Include="Filters\GlobalExceptionFilter.cs" />

@@ -20,6 +20,10 @@ namespace SkillHub.Core.Models
         public int? DepartmentId { get; set; }
         // 仅看我的（我的技能页）
         public bool Mine { get; set; }
+        // v1.2：按标签过滤
+        public string Tag { get; set; }
+        // v1.2：只看收藏的
+        public bool Favorite { get; set; }
     }
 
     public class SkillListItem : Skill
@@ -30,6 +34,12 @@ namespace SkillHub.Core.Models
         public long download_count { get; set; }
         [JsonProperty("avg_rating")]
         public double? avg_rating { get; set; }
+        // v1.2：当前用户是否已收藏（列表星标态）
+        [JsonProperty("is_favorited")]
+        public bool is_favorited { get; set; }
+        // v1.2：标签（逗号拼接字符串，前端 split(',')；null 为无标签）
+        [JsonProperty("tags")]
+        public string tags { get; set; }
     }
 
     public class ReviewTask
@@ -126,5 +136,37 @@ namespace SkillHub.Core.Models
         public int Total { get; set; }
         public int Page { get; set; }
         public int PageSize { get; set; }
+    }
+
+    // ===== v1.2：收藏 / 通知 / 标签云 / 相关推荐 =====
+
+    /// <summary>站内通知。</summary>
+    public class NotificationDto
+    {
+        public long id { get; set; }
+        [JsonProperty("user_id")]
+        public int user_id { get; set; }
+        public string type { get; set; }
+        public string title { get; set; }
+        public string content { get; set; }
+        [JsonProperty("skill_id")]
+        public int? skill_id { get; set; }
+        [JsonProperty("is_read")]
+        public bool is_read { get; set; }
+        [JsonProperty("created_at")]
+        public DateTime created_at { get; set; }
+    }
+
+    /// <summary>标签云条目。</summary>
+    public class TagCloudItem
+    {
+        public string tag { get; set; }
+        public int count { get; set; }
+    }
+
+    /// <summary>未读通知数（header 铃铛角标）。</summary>
+    public class UnreadCountDto
+    {
+        public int count { get; set; }
     }
 }

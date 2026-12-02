@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Web.Http;
 using SkillHub.Api.Infrastructure;
+using SkillHub.Core.Models;
 using SkillHub.Core.Security;
 using SkillHub.Data.Repositories;
 
@@ -32,6 +33,8 @@ namespace SkillHub.Api.Controllers
             var decision = DependencyConfig.Skills.Review(id, user.Id, user.Role == "admin", true, reason,
                 RequestHelper.GetClientIp(Request));
             if (!decision.Ok) return Json(403, decision.Error);
+            // v1.2：审核结果通知 owner（自审自批不打扰）
+            NotifyOwner(id, user, true, reason);
             return Json(200, new { ok = true });
         }
 
@@ -44,7 +47,22 @@ namespace SkillHub.Api.Controllers
             var decision = DependencyConfig.Skills.Review(id, user.Id, user.Role == "admin", false, reason,
                 RequestHelper.GetClientIp(Request));
             if (!decision.Ok) return Json(403, decision.Error);
+            // v1.2：审核结果通知 owner
+            NotifyOwner(id, user, false, reason);
             return Json(200, new { ok = true });
+        }
+
+        /// <summary>审核结果站内通知（失败静默）。</summary>
+        private void NotifyOwner(int skillId, User reviewer, bool approved, string reason)
+        {
+            var skill = new SkillRepository(Conn).GetById(skillId);
+            if (skill == null || skill.OwnerId == reviewer.Id) return;
+            new NotificationRepository(Conn).Push(skill.OwnerId,
+                approved ? "review_approved" : "review_rejected",
+                approved ? "技能审核通过" : "技能审核被驳回",
+                "「" + skill.Name + "」" + (approved ? "已通过审核" : "被驳回") +
+                (string.IsNullOrEmpty(reason) ? "" : "：" + reason),
+                skillId);
         }
 
         private Core.Models.User Current()
